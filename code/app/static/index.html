@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PetPal · AI pet shop</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet" />
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = { theme: { extend: {
+    colors: { cream: '#FBF7F2', ink: '#1F2A2E', coral: '#E8664A', coralDark: '#C9502F', teal: '#1F6F6B', sand: '#F1E8DC', line: '#E7DED2' },
+    fontFamily: { display: ['Fraunces', 'serif'], sans: ['DM Sans', 'system-ui', 'sans-serif'] } } } };
+</script>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone@7/babel.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+<style>
+  body { background: #FBF7F2; }
+  .md table { width: 100%; border-collapse: collapse; font-size: 0.72rem; margin: 0.5rem 0; }
+  .md th, .md td { border-bottom: 1px solid #E7DED2; padding: 4px 6px; text-align: left; vertical-align: top; }
+  .md h2 { font-family: Fraunces, serif; font-size: 1.15rem; margin: 0.25rem 0 0.5rem; }
+  .md p { margin: 0.35rem 0; } .md ul { list-style: disc; padding-left: 1.2rem; } .md ol { list-style: decimal; padding-left: 1.2rem; }
+  .md a { color: #1F6F6B; text-decoration: underline; word-break: break-all; }
+  .md code { background: #F1E8DC; padding: 0 4px; border-radius: 4px; font-size: 0.75rem; }
+  .clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .dots span { animation: blink 1.2s infinite; } .dots span:nth-child(2) { animation-delay: .2s } .dots span:nth-child(3) { animation-delay: .4s }
+  @keyframes blink { 0%, 80%, 100% { opacity: .2 } 40% { opacity: 1 } }
+</style>
+</head>
+<body class="font-sans text-ink">
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useRef } = React;
+
+// ---------- small helpers ----------
+const store = {   // per-browser convenience only (remembered name); never required
+  get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+};
+async function api(path, opts = {}) {
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || data.detail || `Request failed (${r.status})`);
+  return data;
+}
+const post = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+// long agent calls run as background jobs on the server: start the job, then poll every 2 s
+async function job(path, body) {
+  const { job: id } = await post(path, body);
+  for (let i = 0; i < 300; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const j = await api(`/api/job/${id}`);
+    if (j.done) {
+      if (j.result.error && !j.result.answer) throw new Error(j.result.error);
+      return j.result;
+    }
+  }
+  throw new Error('This took too long. Please try again.');
+}
+const money = (x) => `$${Number(x || 0).toFixed(2)}`;
+const tidy = (t) => (t || '').replace(/\.\.(?=\$)/g, ' ').replace(/([a-z\)])\.([A-Z])/g, '$1. $2');
+// the fact checker sometimes returns a markdown table squeezed onto one line ("| a | b | |---|---| | c | d |"):
+// put each table row back on its own line so it renders as a table
+const fixTables = (t) => t.split('\n').map((line) =>
+  (/\|\s*:?-{3,}/.test(line) && (line.match(/\|/g) || []).length > 8)
+    ? line.replace(/\|\s*\|/g, '|\n|').split('\n').map((row) => row.replace(/^\|\s*\|(?=\s*\S)/, '|')).join('\n')
+    : line).join('\n');
+const md = (t) => ({ __html: marked.parse(fixTables(tidy(t))) });
+
+function Stars({ value }) {
+  const full = Math.round(value);
+  return <span className="text-coral text-xs tracking-tight" aria-label={`${value} stars`}>{'★'.repeat(full)}<span className="text-line">{'★'.repeat(5 - full)}</span></span>;
+}
+function ProductImg({ src, className }) {
+  const [ok, setOk] = useState(true);
+  return ok && src
+    ? <img src={src} onError={() => setOk(false)} className={`${className} object-contain bg-white`} loading="lazy" alt="" />
+    : <div className={`${className} bg-sand flex items-center justify-center text-3xl`}>🐾</div>;
+}
+function Dots() { return <span className="dots text-xl leading-none"><span>•</span><span>•</span><span>•</span></span>; }
+
+// ---------- product card ----------
+function ProductCard({ p, onAdd, onAsk, onReviews }) {
+  return (
+    <div className="bg-white rounded-2xl border border-line hover:shadow-lg transition p-3 flex flex-col">
+      <button onClick={() => onReviews(p)} className="block"><ProductImg src={p.image} className="w-full h-40 rounded-xl" /></button>
+      <div className="mt-3 text-[11px] uppercase tracking-wider text-teal">{p.pet === 'Cats' ? 'Cat' : 'Dog'} · {p.type}</div>
+      <div className="text-sm font-medium clamp2 mt-1 min-h-[2.5rem]" title={p.title}>{p.title}</div>
+      <div className="flex items-center gap-1 mt-1"><Stars value={p.rating} /><span className="text-xs text-gray-500">{p.rating} ({p.n_ratings.toLocaleString()})</span></div>
+      <div className="mt-auto pt-3 flex items-center justify-between">
+        <span className="font-bold">{money(p.price)}</span>
+        <div className="flex gap-1">
+          <button onClick={() => onAsk(p)} className="text-xs px-2 py-1.5 rounded-full border border-line hover:border-teal" title="Ask PetPal about this product">Ask</button>
+          <button onClick={() => onAdd(p)} className="text-xs px-3 py-1.5 rounded-full bg-ink text-white hover:bg-teal">Add</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+function MiniCard({ p, onAdd }) {
+  return (
+    <div className="flex gap-2 items-center bg-cream rounded-xl p-2 border border-line">
+      <ProductImg src={p.image} className="w-12 h-12 rounded-lg shrink-0" />
+      <div className="min-w-0 flex-1"><div className="text-xs clamp2">{p.title}</div><div className="text-xs font-bold">{money(p.price)} · {p.rating}★</div></div>
+      <button onClick={() => onAdd(p)} className="text-[11px] px-2 py-1 rounded-full bg-ink text-white shrink-0">Add</button>
+    </div>
+  );
+}
+
+// ---------- chat ----------
+const STARTERS = [
+  'Cheap chew toys for a teething puppy, max $15',
+  'Is a quiet cat water fountain under $35 worth it?',
+  'Can dogs eat grapes?',
+  'My cat Mila is 2 years old and long-haired. Which brush?',
+];
+function Chat({ user, thread, onCart, onNewChat, draft, setDraft, onKit }) {
+  const [msgs, setMsgs] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [photo, setPhoto] = useState(null);           // { id, url }
+  const fileRef = useRef(null), endRef = useRef(null);
+  useEffect(() => { setMsgs([]); }, [user, thread]);
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [msgs, busy]);
+
+  const handle = (res) => {
+    onCart(res.cart);
+    setMsgs((m) => [...m, { role: 'bot', ...res }]);
+  };
+  async function send(text) {
+    const t = (text ?? draft).trim();
+    if (!t && !photo) return;
+    if (/new[- ]pet kit|kit for (my|a|our) new|everything (i|we) need/i.test(t)) { setDraft(''); onKit(t); return; }   // big task -> Deep Agent
+    setMsgs((m) => [...m, { role: 'user', text: t || 'What do you see in this photo?', photo: photo?.url }]);
+    setDraft(''); setBusy(true);
+    try { handle(await job('/api/chat', { user, thread, text: t || 'What do you see in this photo?', image_id: photo?.id })); }
+    catch (e) { setMsgs((m) => [...m, { role: 'bot', answer: e.message, error: true }]); }
+    setPhoto(null); setBusy(false);
+  }
+  async function answerApproval(i, yes) {
+    setMsgs((m) => m.map((x, j) => (j === i ? { ...x, decided: yes ? 'approved' : 'declined' } : x)));
+    setBusy(true);
+    try { handle(await job('/api/approve', { user, thread, answer: yes ? 'yes' : 'no' })); }
+    catch (e) { setMsgs((m) => [...m, { role: 'bot', answer: e.message, error: true }]); }
+    setBusy(false);
+  }
+  async function attach(e) {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    const fd = new FormData(); fd.append('file', f);
+    try { const r = await api('/api/upload', { method: 'POST', body: fd }); setPhoto({ id: r.image_id, url: URL.createObjectURL(f) }); }
+    catch (err) { alert(err.message); }
+  }
+  const add = async (p) => onCart(await post('/api/cart/add', { user, product_id: p.id }));
+
+  return (
+    <div className="flex flex-col h-full">
+      <div className="px-4 py-3 border-b border-line flex items-center justify-between">
+        <div><div className="font-display text-lg">Ask PetPal</div><div className="text-xs text-gray-500">Agent · photos · reviews · trusted vet sources</div></div>
+        <button onClick={onNewChat} className="text-xs px-3 py-1 rounded-full border border-line hover:border-teal">New chat</button>
+      </div>
+      <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        {msgs.length === 0 && (
+          <div className="text-sm text-gray-600 space-y-2">
+            <p>Hi! I'm PetPal. Tell me about your cat or dog, upload a photo of your pet or of a product you like, or try:</p>
+            {STARTERS.map((s) => <button key={s} onClick={() => send(s)} className="block w-full text-left px-3 py-2 rounded-xl bg-cream border border-line hover:border-teal">{s}</button>)}
+          </div>
+        )}
+        {msgs.map((m, i) => m.role === 'user' ? (
+          <div key={i} className="flex justify-end"><div className="max-w-[85%] bg-ink text-white rounded-2xl rounded-br-sm px-3 py-2 text-sm">
+            {m.photo && <img src={m.photo} className="w-40 rounded-lg mb-2" alt="your upload" />}{m.text}</div></div>
+        ) : (
+          <div key={i} className="max-w-[95%]">
+            {(m.route || m.tools?.length > 0 || m.checked) && (
+              <div className="flex flex-wrap gap-1 mb-1">
+                {m.route && <span className={`text-[10px] px-2 py-0.5 rounded-full ${m.route === 'vet' ? 'bg-red-100 text-red-700' : 'bg-teal/10 text-teal'}`}>{m.route === 'vet' ? '🩺 vet safety' : '🛍 shop'}</span>}
+                {m.tools?.map((t) => <span key={t} className="text-[10px] px-2 py-0.5 rounded-full bg-sand">{t}</span>)}
+                {m.checked && <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800" title="The Gemini fact checker changed the draft answer">✓ edited by fact checker</span>}
+              </div>
+            )}
+            {m.answer && <div className={`md text-sm rounded-2xl rounded-bl-sm px-3 py-2 ${m.error ? 'bg-red-50 text-red-700' : 'bg-white border border-line'}`} dangerouslySetInnerHTML={md(m.answer)} />}
+            {m.pending && (
+              <div className="mt-2 rounded-2xl border-2 border-coral bg-white p-3 text-sm">
+                <div className="font-medium mb-2">🛒 {m.pending.question}</div>
+                {m.decided ? <div className="text-xs text-gray-500">You {m.decided} this.</div> : (
+                  <div className="flex gap-2">
+                    <button onClick={() => answerApproval(i, true)} className="px-4 py-1.5 rounded-full bg-coral text-white hover:bg-coralDark">Yes, add it</button>
+                    <button onClick={() => answerApproval(i, false)} className="px-4 py-1.5 rounded-full border border-line">No</button>
+                  </div>
+                )}
+              </div>
+            )}
+            {m.products?.length > 0 && <div className="mt-2 space-y-1.5">{m.products.map((p) => <MiniCard key={p.id} p={p} onAdd={add} />)}</div>}
+          </div>
+        ))}
+        {busy && <div className="text-sm text-gray-500 flex items-center gap-2"><Dots /> PetPal is thinking (search, reviews, fact check)…</div>}
+        <div ref={endRef} />
+      </div>
+      <div className="p-3 border-t border-line">
+        {photo && <div className="flex items-center gap-2 mb-2 text-xs"><img src={photo.url} className="w-10 h-10 rounded object-cover" alt="" /> Photo attached <button onClick={() => setPhoto(null)} className="text-coral">remove</button></div>}
+        <div className="flex gap-2">
+          <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={attach} />
+          <button onClick={() => fileRef.current.click()} title="Attach a photo of your pet or a product" className="w-10 h-10 shrink-0 rounded-full border border-line hover:border-teal">📷</button>
+          <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !busy && send()}
+                 placeholder="Ask about products, your pet, safety…" className="flex-1 rounded-full border border-line px-4 text-sm focus:outline-none focus:border-teal" />
+          <button disabled={busy} onClick={() => send()} className="px-4 rounded-full bg-coral text-white disabled:opacity-50">Send</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- modals and drawers ----------
+function Modal({ title, onClose, children, wide }) {
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
+      <div className={`bg-cream rounded-3xl w-full ${wide ? 'max-w-3xl' : 'max-w-lg'} max-h-[90vh] overflow-y-auto shadow-2xl`} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-6 pt-5"><h2 className="font-display text-2xl">{title}</h2><button onClick={onClose} className="text-2xl leading-none">×</button></div>
+        <div className="p-6 pt-4">{children}</div>
+      </div>
+    </div>
+  );
+}
+function CartDrawer({ cart, onClose, onRemove }) {
+  return (
+    <div className="fixed inset-0 z-50 bg-black/30" onClick={onClose}>
+      <div className="absolute right-0 top-0 h-full w-full max-w-sm bg-cream shadow-2xl flex flex-col" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between p-5 border-b border-line"><h2 className="font-display text-2xl">Your cart</h2><button onClick={onClose} className="text-2xl">×</button></div>
+        <div className="flex-1 overflow-y-auto p-4 space-y-2">
+          {cart.items.length === 0 && <p className="text-sm text-gray-500">Your cart is empty. Add products from the shop, or approve PetPal's suggestions in the chat.</p>}
+          {cart.items.map((it, i) => (
+            <div key={i} className="flex gap-3 items-center bg-white rounded-xl p-2 border border-line">
+              <ProductImg src={it.image} className="w-14 h-14 rounded-lg" />
+              <div className="flex-1 min-w-0"><div className="text-xs clamp2">{it.title}</div><div className="text-sm font-bold">{money(it.price)}</div></div>
+              <button onClick={() => onRemove(it.id)} className="text-xs text-coral">Remove</button>
+            </div>
+          ))}
+        </div>
+        <div className="p-5 border-t border-line flex items-center justify-between"><span className="text-sm">Total</span><span className="font-display text-2xl">{money(cart.total)}</span></div>
+      </div>
+    </div>
+  );
+}
+function PetsModal({ user, onClose }) {
+  const [pets, setPets] = useState(null);
+  useEffect(() => { api(`/api/pets/${encodeURIComponent(user)}`).then((r) => setPets(r.pets)).catch(() => setPets({})); }, [user]);
+  return (
+    <Modal title={`${user}'s pets`} onClose={onClose}>
+      {pets === null ? <Dots /> : Object.keys(pets).length === 0
+        ? <p className="text-sm text-gray-600">No pets saved yet. Tell PetPal about your pet in the chat (name, breed, age, budget) and it will remember.</p>
+        : <div className="grid gap-3">{Object.entries(pets).map(([name, f]) => (
+            <div key={name} className="bg-white rounded-2xl border border-line p-4">
+              <div className="font-display text-xl capitalize">{f.species === 'dog' ? '🐶' : '🐱'} {name}</div>
+              <div className="text-sm text-gray-600 mt-1 space-y-0.5">{Object.entries(f).filter(([k, v]) => v && k !== 'species').map(([k, v]) => <div key={k}><b className="capitalize">{k.replace('_', ' ')}:</b> {v}</div>)}</div>
+            </div>))}</div>}
+      <p className="text-xs text-gray-500 mt-4">Memory is per user: each signed-in name has its own pets.</p>
+    </Modal>
+  );
+}
+function ReviewsModal({ p, onClose, onAdd }) {
+  const [data, setData] = useState(null);
+  useEffect(() => { api(`/api/reviews/${p.id}`).then(setData).catch(() => setData({ reviews: [] })); }, [p.id]);
+  return (
+    <Modal title="Product details" onClose={onClose}>
+      <div className="flex gap-4"><ProductImg src={p.image} className="w-32 h-32 rounded-xl shrink-0" />
+        <div><div className="font-medium">{p.title}</div><div className="mt-1"><Stars value={p.rating} /> <span className="text-xs">{p.rating} ({p.n_ratings.toLocaleString()} ratings)</span></div>
+          <div className="font-display text-2xl mt-2">{money(p.price)}</div><button onClick={() => onAdd(p)} className="mt-2 px-4 py-1.5 rounded-full bg-ink text-white text-sm">Add to cart</button></div></div>
+      <h3 className="font-display text-lg mt-5 mb-2">Most helpful reviews</h3>
+      {!data ? <Dots /> : data.reviews.length === 0 ? <p className="text-sm text-gray-500">No reviews in our dataset.</p>
+        : data.reviews.map((r, i) => <div key={i} className="bg-white border border-line rounded-xl p-3 mb-2 text-sm"><Stars value={r.rating} /><p className="mt-1">{r.text}</p></div>)}
+    </Modal>
+  );
+}
+function KitModal({ user, onClose, onCart, initial }) {
+  const [text, setText] = useState(initial && initial.length > 25 ? initial : '');
+  const [stage, setStage] = useState('ask');      // ask -> planning -> review -> done
+  const [kit, setKit] = useState(null), [removed, setRemoved] = useState([]), [report, setReport] = useState(''), [err, setErr] = useState('');
+  async function run() {
+    setStage('planning'); setErr('');
+    try { const k = await job('/api/kit', { user, text }); setKit(k); setRemoved(k.flagged || []); setStage('review'); }
+    catch (e) { setErr(e.message); setStage('ask'); }
+  }
+  async function decide(approve) {
+    setStage('planning');
+    try { const r = await job('/api/kit/approve', { kit_id: kit.kit_id, remove: removed, approve }); setReport(r.report); onCart(r.cart); setKit({ ...kit, log: [...kit.log, ...r.log] }); setStage('done'); }
+    catch (e) { setErr(e.message); setStage('review'); }
+  }
+  const toggle = (id) => setRemoved((r) => (r.includes(id) ? r.filter((x) => x !== id) : [...r, id]));
+  const kept = kit ? kit.items.filter((i) => !removed.includes(i.id)) : [];
+  return (
+    <Modal title="New pet kit" onClose={onClose} wide>
+      <p className="text-sm text-gray-600 mb-3">A <b>Deep Agent</b> plans a shopping list, sends one sub-agent per need to search the catalog and read reviews <i>in parallel</i>, keeps the total within your budget, and a reviewer from another AI model checks the cart before you approve it.</p>
+      {stage === 'ask' && (<>
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} autoFocus
+                  placeholder="Describe your new pet and your budget, e.g. “I'm adopting a 3-month-old kitten next week. She will live indoors. My budget is $120.”" className="w-full rounded-2xl border border-line p-3 text-sm focus:outline-none focus:border-teal" />
+        <div className="flex flex-wrap gap-2 mt-2 text-xs">
+          {["We're adopting a 10-year-old beagle with stiff joints. Budget only $60.", 'New 8-week-old puppy, active family with a yard, budget $150.'].map((s) =>
+            <button key={s} onClick={() => setText(s)} className="px-3 py-1 rounded-full border border-line hover:border-teal">{s}</button>)}
+        </div>
+        {err && <p className="text-sm text-red-600 mt-2">{err}</p>}
+        <button onClick={run} disabled={text.trim().length < 10} className="mt-4 px-6 py-2 rounded-full bg-coral text-white hover:bg-coralDark disabled:opacity-40">Build my kit</button>
+      </>)}
+      {stage === 'planning' && <div className="py-10 text-center text-gray-600"><Dots /><p className="mt-2 text-sm">Planning, shopping in parallel, checking the budget and reviewing the cart… (about 20–60 s)</p></div>}
+      {(stage === 'review' || stage === 'done') && kit && (
+        <details className="mb-4 bg-white rounded-2xl border border-line p-3" open={stage === 'review'}>
+          <summary className="text-sm font-medium cursor-pointer">Agent log ({kit.log.length} steps)</summary>
+          <pre className="text-[11px] whitespace-pre-wrap mt-2 text-gray-600">{kit.log.join('\n')}</pre>
+        </details>
+      )}
+      {stage === 'review' && kit && (<>
+        <div className="flex items-baseline justify-between mb-2"><h3 className="font-display text-xl">Proposed cart</h3>
+          <span className="text-sm">{money(kept.reduce((s, i) => s + i.price, 0))} of {money(kit.budget)}</span></div>
+        <div className="space-y-2">{kit.items.map((it) => (
+          <label key={it.id} className={`flex gap-3 items-center bg-white rounded-xl p-2 border border-line cursor-pointer ${removed.includes(it.id) ? 'opacity-40' : ''}`}>
+            <input type="checkbox" checked={!removed.includes(it.id)} onChange={() => toggle(it.id)} className="accent-coral" />
+            <ProductImg src={it.image} className="w-14 h-14 rounded-lg shrink-0" />
+            <div className="flex-1 min-w-0"><div className="text-[11px] uppercase tracking-wider text-teal">{it.need} · {it.priority}{(kit.flagged || []).includes(it.id) && <span className="ml-2 normal-case tracking-normal text-amber-700">⚠ flagged by the reviewer</span>}</div><div className="text-sm clamp2">{it.title}</div><div className="text-xs text-gray-500 clamp2">{it.reason}</div></div>
+            <div className="font-bold text-sm">{money(it.price)}</div>
+          </label>))}</div>
+        {kit.notes?.length > 0 && <ul className="text-xs text-gray-600 mt-3 list-disc pl-5">{kit.notes.map((n, i) => <li key={i} dangerouslySetInnerHTML={{ __html: marked.parseInline(n) }} />)}</ul>}
+        <div className="flex gap-2 mt-4">
+          <button onClick={() => decide(true)} className="px-6 py-2 rounded-full bg-coral text-white hover:bg-coralDark">Approve {kept.length} item{kept.length === 1 ? '' : 's'}</button>
+          <button onClick={() => decide(false)} className="px-6 py-2 rounded-full border border-line">Cancel</button>
+        </div>
+      </>)}
+      {stage === 'done' && <div className="md bg-white rounded-2xl border border-line p-4" dangerouslySetInnerHTML={md(report)} />}
+    </Modal>
+  );
+}
+
+// ---------- the app ----------
+function App() {
+  const [user, setUser] = useState(store.get('petpal_user', 'guest'));
+  const [nameDraft, setNameDraft] = useState(user);
+  const [thread, setThread] = useState('main');
+  const [pet, setPet] = useState('');
+  const [type, setType] = useState('');
+  const [q, setQ] = useState('');
+  const [products, setProducts] = useState([]);
+  const [title, setTitle] = useState('Popular right now');
+  const [queryPhoto, setQueryPhoto] = useState(null);   // the photo used for "find similar", shown next to the results
+  const [loading, setLoading] = useState(false);
+  const [meta, setMeta] = useState(null);
+  const [cart, setCart] = useState({ items: [], total: 0 });
+  const [panel, setPanel] = useState(null);          // 'cart' | 'pets' | 'kit' | {review: product}
+  const [kitText, setKitText] = useState('');
+  const [draft, setDraft] = useState('');
+  const [chatOpen, setChatOpen] = useState(false);   // on small screens
+  const simRef = useRef(null);
+
+  useEffect(() => { api('/api/meta').then(setMeta).catch(() => {}); }, []);
+  useEffect(() => { api(`/api/cart/${encodeURIComponent(user)}`).then(setCart).catch(() => {}); }, [user]);
+  useEffect(() => { load(q, pet, type); }, [pet, type]);
+
+  async function load(query, p, t) {
+    setLoading(true);
+    const params = new URLSearchParams({ q: query, pet: p, type: t, k: 24 });
+    setQueryPhoto(null);
+    try { setProducts((await api(`/api/products?${params}`)).products); setTitle(query ? `Results for “${query}”` : t || (p ? `Popular for ${p.toLowerCase()}` : 'Popular right now')); }
+    catch { setProducts([]); }
+    setLoading(false);
+  }
+  async function similar(e) {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    const fd = new FormData(); fd.append('file', f);
+    setLoading(true);
+    try { setProducts((await api(`/api/similar?pet=${pet}`, { method: 'POST', body: fd })).products); setTitle('Looks similar to your photo'); setQueryPhoto(URL.createObjectURL(f)); }
+    catch (err) { alert(err.message); }
+    setLoading(false);
+  }
+  const add = async (p) => setCart(await post('/api/cart/add', { user, product_id: p.id }));
+  const remove = async (id) => setCart(await post('/api/cart/remove', { user, product_id: id }));
+  const ask = (p) => { setDraft(`Tell me about ${p.id}. Is it good for my pet?`); setChatOpen(true); };
+  const signIn = () => { const n = nameDraft.trim().toLowerCase() || 'guest'; setUser(n); store.set('petpal_user', n); setThread('main'); };
+  const types = meta ? (pet ? meta.types[pet] : [...new Set([...meta.types.Cats, ...meta.types.Dogs])].sort()) : [];
+
+  return (
+    <div className="min-h-screen">
+      {/* top bar */}
+      <header className="sticky top-0 z-40 bg-cream/95 backdrop-blur border-b border-line">
+        <div className="max-w-[1500px] mx-auto px-4 py-3 flex items-center gap-4">
+          <div className="font-display text-2xl font-bold shrink-0">Pet<span className="text-coral">Pal</span> <span className="text-xl">🐾</span></div>
+          <form className="flex-1 flex" onSubmit={(e) => { e.preventDefault(); load(q, pet, type); }}>
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search 5,900 products: “quiet fountain”, “KONG”, “soft bed for senior dog”…"
+                   className="flex-1 rounded-l-full border border-line bg-white px-5 py-2.5 text-sm focus:outline-none focus:border-teal" />
+            <button className="rounded-r-full bg-ink text-white px-5 text-sm">Search</button>
+          </form>
+          <div className="hidden md:flex items-center gap-1 text-sm">
+            <input value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && signIn()} className="w-24 rounded-full border border-line bg-white px-3 py-1.5 text-xs" aria-label="Your name" />
+            <button onClick={signIn} className="text-xs px-3 py-1.5 rounded-full border border-line hover:border-teal" title="Each name has its own pets, memory and cart">Sign in</button>
+          </div>
+          <button onClick={() => setPanel('pets')} className="text-sm px-3 py-2 rounded-full hover:bg-sand shrink-0">My pets</button>
+          <button onClick={() => setPanel('cart')} className="relative text-sm px-3 py-2 rounded-full hover:bg-sand shrink-0">🛒
+            {cart.items.length > 0 && <span className="absolute -top-0.5 -right-0.5 bg-coral text-white text-[10px] rounded-full w-5 h-5 flex items-center justify-center">{cart.items.length}</span>}</button>
+        </div>
+      </header>
+
+      <div className="max-w-[1500px] mx-auto px-4 lg:flex gap-6">
+        <main className="flex-1 min-w-0 py-5">
+          {/* hero */}
+          <section className="rounded-3xl bg-ink text-white p-6 md:p-8 relative overflow-hidden">
+            <div className="absolute -right-10 -top-10 w-64 h-64 rounded-full bg-coral/30" /><div className="absolute right-24 -bottom-16 w-48 h-48 rounded-full bg-teal/40" />
+            <div className="relative max-w-xl">
+              <p className="text-xs uppercase tracking-[0.2em] text-coral">Hi, {user}</p>
+              <h1 className="font-display text-3xl md:text-4xl mt-2 leading-tight">Shop smarter for your cat or dog.</h1>
+              <p className="text-white/70 mt-2 text-sm">Ask the assistant, upload a photo of your pet or of a product you like, or let the Deep Agent build a complete kit for a new pet within your budget.</p>
+              <div className="flex flex-wrap gap-2 mt-5">
+                <button onClick={() => setChatOpen(true)} className="px-4 py-2 rounded-full bg-white text-ink text-sm lg:hidden">💬 Ask PetPal</button>
+                <button onClick={() => simRef.current.click()} className="px-4 py-2 rounded-full bg-white text-ink text-sm hover:bg-sand">📷 Find similar from a photo</button>
+                <button onClick={() => setPanel('kit')} className="px-4 py-2 rounded-full bg-coral text-white text-sm hover:bg-coralDark">✨ Build a new-pet kit</button>
+                <input ref={simRef} type="file" accept="image/*" className="hidden" onChange={similar} />
+              </div>
+            </div>
+          </section>
+
+          {/* filters */}
+          <div className="flex flex-wrap items-center gap-2 mt-5">
+            {[['', 'All pets'], ['Cats', '🐱 Cats'], ['Dogs', '🐶 Dogs']].map(([v, l]) =>
+              <button key={v} onClick={() => { setPet(v); setType(''); }} className={`px-4 py-1.5 rounded-full text-sm border ${pet === v ? 'bg-ink text-white border-ink' : 'bg-white border-line hover:border-teal'}`}>{l}</button>)}
+            <span className="w-px h-6 bg-line mx-1" />
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {types.map((t) => <button key={t} onClick={() => setType(type === t ? '' : t)} className={`px-3 py-1 rounded-full text-xs whitespace-nowrap border ${type === t ? 'bg-teal text-white border-teal' : 'bg-white border-line hover:border-teal'}`}>{t}</button>)}
+            </div>
+          </div>
+
+          <div className="flex items-baseline justify-between mt-5 mb-3"><div className="flex items-center gap-3">
+            {queryPhoto && <div className="text-center"><img src={queryPhoto} alt="your photo" className="w-20 h-20 rounded-xl object-cover border-2 border-coral bg-white" /><div className="text-[10px] text-gray-500 mt-0.5">your photo</div></div>}
+            <h2 className="font-display text-2xl">{title}</h2></div>{meta && <span className="text-xs text-gray-500">{meta.n_products.toLocaleString()} products · {meta.n_reviews.toLocaleString()} reviews</span>}</div>
+          {loading ? <div className="py-20 text-center"><Dots /></div>
+            : products.length === 0 ? <p className="text-sm text-gray-500 py-10">No products found. Try another search.</p>
+            : <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-4">{products.map((p) => <ProductCard key={p.id} p={p} onAdd={add} onAsk={ask} onReviews={(x) => setPanel({ review: x })} />)}</div>}
+          <footer className="text-xs text-gray-500 py-8">PetPal · Gen AI final project · SigLIP 2 + LoRA, hybrid search (Zilliz), LangGraph ReAct agent with fact checking, Deep Agent with parallel sub-agents. Not veterinary advice.</footer>
+        </main>
+
+        {/* chat: right column on desktop, full-screen sheet on mobile */}
+        <aside className={`${chatOpen ? 'fixed inset-0 z-50 bg-cream' : 'hidden'} lg:block lg:static lg:z-auto lg:w-[470px] lg:shrink-0`}>
+          <div className="lg:sticky lg:top-[72px] lg:h-[calc(100vh-88px)] lg:my-4 h-full bg-white lg:rounded-3xl lg:border lg:border-line overflow-hidden flex flex-col">
+            <button onClick={() => setChatOpen(false)} className="lg:hidden text-sm p-3 text-left border-b border-line">← Back to shop</button>
+            <div className="flex-1 min-h-0"><Chat user={user} thread={thread} onCart={setCart} onNewChat={() => setThread(`t${Date.now()}`)} draft={draft} setDraft={setDraft} onKit={(t) => { setKitText(t); setPanel('kit'); }} /></div>
+          </div>
+        </aside>
+      </div>
+
+      {panel === 'cart' && <CartDrawer cart={cart} onClose={() => setPanel(null)} onRemove={remove} />}
+      {panel === 'pets' && <PetsModal user={user} onClose={() => setPanel(null)} />}
+      {panel === 'kit' && <KitModal user={user} onClose={() => { setPanel(null); setKitText(''); }} onCart={setCart} initial={kitText} />}
+      {panel?.review && <ReviewsModal p={panel.review} onClose={() => setPanel(null)} onAdd={add} />}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
