@@ -152,5 +152,3 @@ PetPal/
 - **Amazon Reviews 2023**, McAuley Lab, UCSD (Hou et al., 2024)
 
 ---
-
-Made by **Aigul Azamat** · MS in Applied Data Science · December 2026
