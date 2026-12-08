@@ -36,7 +36,7 @@ PetPal understands **text and images**, answers **only from real catalog data an
 ## 🏗️ Architecture
 
 ```mermaid
-flowchart LR
+flowchart TD
     U([User: text or photo]) --> UI[React shop / Streamlit chat]
     UI --> API[FastAPI server<br/>background jobs]
     API --> R{Router<br/>gpt-oss-20b}
@@ -151,4 +151,3 @@ PetPal/
 - **Oxford-IIIT Pet Dataset**, Parkhi et al., 2012
 - **Amazon Reviews 2023**, McAuley Lab, UCSD (Hou et al., 2024)
 
----
