@@ -16,6 +16,14 @@
 
 ---
 
+## 🎬 See it in action
+
+I upload a photo of my cat Mila and ask for a toy. The agent recognizes her, searches the catalog, reads real reviews and answers with a table and product cards. The badges show the route and the tools it used.
+
+<p align="center">
+  <img src="images/demo.gif" width="420" alt="Demo: I upload a photo of my cat and ask for a feather toy under $15; PetPal calls identify_pet, search_products and get_reviews and answers with a table and product cards">
+</p>
+
 ## 💡 The problem
 
 Pet owners don't shop with keywords. They send a photo of their cat, or ask *"is this safe?"* or *"what do I need for a new puppy?"*. A normal search box can't answer that, and a plain chatbot happily invents products, prices and medical advice.
@@ -90,6 +98,35 @@ The judges (Gemini, GPT-4.1 mini, NVIDIA Nemotron) agree with my blind scores on
   <img src="images/overall_score.png" width="49%" alt="Overall score: the agent beats plain RAG for every judge and for my blind scores">
   <img src="images/hallucination_rate.png" width="49%" alt="The fact checker cuts hallucinations from 10% to 1%">
 </p>
+
+## 🧠 Key design decisions
+
+- **SigLIP 2 instead of CLIP.** The brief asked for CLIP, so CLIP is my baseline, but SigLIP 2 nearly doubled retrieval quality on my catalog (Recall@10 0.84 vs 0.46).
+- **Hybrid search, not vectors alone.** Vectors understand "chew toy" but blur brand names like "KONG". BM25 keeps exact words, and RRF merges both lists.
+- **No LLM for medical emergencies.** "My dog ate Tylenol" goes to a vet node with fixed text, so the model can never invent a dose or a reassurance.
+- **A fact checker from a different model family.** The agent runs on gpt-oss, the checker on Gemini, so they don't share the same blind spots.
+- **Code, not the LLM, does the money and the report.** The Deep Agent's budget fit and final report are plain Python, so prices and product ids can't be made up.
+- **The breed is only a hint.** My own cat is a mixed breed and got three different breeds from four photos, so the agent trusts the owner and chooses products by coat, age and habits.
+
+## 🐶 Deep Agent example
+
+*"I'm getting a French Bulldog puppy, build me a starter kit for $80."*
+
+1. **Intake** turns the request into a pet brief: dog, French Bulldog, puppy, $80.
+2. **Planner** writes a shopping plan, and one **sub-agent per item** (bed, toys, leash…) searches the catalog in parallel.
+3. **Budget fit** (plain code) keeps the kit under $80.
+4. **Critic** reviews the whole kit and rejects two items: a **42-inch bed** (far too big for a Frenchie) and **toys for aggressive chewers** (too hard for puppy teeth).
+5. **Round 2** replaces both items, and the **owner approves** the kit with checkboxes.
+
+The critic sees the whole kit, while each shopper sees only its own item. That is why one round of reflection catches mistakes the sub-agents miss.
+
+## 📝 What I learned
+
+- **Measure after you compress.** int8 quantization made the model 3.6× smaller, but accuracy fell from 96% to 69%. fp16 on the GPU kept the accuracy.
+- **LoRA's real win was robustness, not accuracy.** Zero-shot SigLIP 2 was already at 95.2%, and the gain to 95.6% was not significant (McNemar p = 0.25). But under CycleGAN style shift, LoRA lost the least of all models.
+- **More tools means more chances to hallucinate.** The agent without a checker hallucinated more than plain RAG (10% vs 7%), because it writes richer answers. The checker brought it down to 1%.
+- **LLM judges are good at ranking, weak at yes/no calls.** They agree with my blind scores on which answers are better, but much less on whether one claim is made up.
+- **Real use finds what a test set misses.** Testing the app as a real owner found bugs that 24 test questions never touched, like the agent asking for my cat's breed twice.
 
 ## 📁 Repository structure
 
