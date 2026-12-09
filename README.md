@@ -106,8 +106,10 @@ flowchart TD
 The judges (Gemini, GPT-4.1 mini, NVIDIA Nemotron) agree with my blind scores on ranking (Spearman ρ 0.73–0.88), but much less on the hallucination flag (Cohen's κ 0.17–0.27). Lesson: use several judges plus a human check.
 
 <p align="center">
-  <img src="images/overall_score.png" width="49%" alt="Overall score: the agent beats plain RAG for every judge and for my blind scores">
-  <img src="images/hallucination_rate.png" width="49%" alt="The fact checker cuts hallucinations from 10% to 1%">
+  <img src="images/overall_score.png" width="85%" alt="Overall score: the agent beats plain RAG for every judge and for my blind scores">
+</p>
+<p align="center">
+  <img src="images/hallucination_rate.png" width="70%" alt="The fact checker cuts hallucinations from 10% to 1%">
 </p>
 
 ## 🧠 Key design decisions
