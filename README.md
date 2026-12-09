@@ -41,6 +41,17 @@ PetPal understands **text and images**, answers **only from real catalog data an
 | 🛒 "Add it to my cart" | Pauses and asks *yes / no* before adding anything |
 | 🎁 "French Bulldog puppy, $80, build me a kit" | A Deep Agent plans, shops in parallel, gets reviewed by a critic, and asks for approval |
 
+## 🗂️ Data
+
+| Dataset | What I used | Size |
+|---|---|---|
+| **Amazon Reviews 2023** — Pet Supplies (McAuley Lab, UCSD) | product titles, descriptions, prices, ratings, photos and customer reviews for cats and dogs | **5,918 products · 112,757 reviews** |
+| **Oxford-IIIT Pet** (Parkhi et al., 2012) | photos of 37 cat and dog breeds, for the breed classifier | **7,349 photos** (3,680 train/val · 3,669 test) |
+
+**Why Amazon Reviews 2023 and not the 2020 product dataset from the brief:** it includes real customer reviews (the brief asks for user-generated content like reviews), it is more recent, and focusing on one category let me build a deeper agent: reviews, safety facts, pet profiles and starter kits.
+
+Sources: [Amazon Reviews 2023](https://amazon-reviews-2023.github.io/) (Hou et al., 2024) · [Oxford-IIIT Pet Dataset](https://www.robots.ox.ac.uk/~vgg/data/pets/) (Parkhi et al., 2012)
+
 ## 🏗️ Architecture
 
 ```mermaid
@@ -187,9 +198,3 @@ PetPal/
 - Predict pet traits (size, coat, age) instead of breed, so it works for mixed pets
 - A larger test set (100+ questions) on the fixed version, with more human raters
 - Voice input with speech-to-text
-
-## 📚 Data sources
-
-- **Oxford-IIIT Pet Dataset**, Parkhi et al., 2012
-- **Amazon Reviews 2023**, McAuley Lab, UCSD (Hou et al., 2024)
-
