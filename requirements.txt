@@ -1,0 +1,25 @@
+# PetPal: Python packages used in the notebooks (Google Colab already has torch, numpy, pandas, matplotlib, scikit-learn)
+datasets
+huggingface_hub
+pyarrow
+tqdm
+transformers>=4.49
+peft
+faiss-cpu
+umap-learn
+pymilvus
+langgraph
+langchain-core
+langchain-groq
+deepagents
+google-genai
+openai
+scipy
+statsmodels
+fastapi
+uvicorn
+python-multipart
+streamlit
+altair
+requests
+pillow
