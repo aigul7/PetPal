@@ -87,7 +87,7 @@ flowchart TD
 | ReAct + tools + prompting | LangGraph agent with 9 tools | Right tool **100%** of the time |
 | Routing and guardrails | Vet node, scope, prompt injection | "Contact a vet" answers **50% → 100%** |
 | Memory | Chat thread + saved pet profiles | Remembers the pet in new chats |
-| Human in the loop | `interrupt()` before cart and kit | Nothing bought without a *yes* |
+| Human in the loop | `interrupt()` before cart and kit | Nothing added to the cart without a *yes* |
 | Hallucination control | Fact checker on every answer | Hallucinations **10% → 1%** |
 | Deep Agents, parallelization, reflection | Starter-kit planner with `Send()` and a critic | Critic catches wrong items |
 | LLM-as-judge | 3 judges + my blind scores | Agent **4.78 vs 3.65** for plain RAG |
@@ -121,17 +121,17 @@ The judges (Gemini, GPT-4.1 mini, NVIDIA Nemotron) agree with my blind scores on
 - **Code, not the LLM, does the money and the report.** The Deep Agent's budget fit and final report are plain Python, so prices and product ids can't be made up.
 - **The breed is only a hint.** My own cat is a mixed breed and got three different breeds from four photos, so the agent trusts the owner and chooses products by coat, age and habits.
 
-## 🐶 Deep Agent example
+## 🐱 Deep Agent example
 
-*"I'm getting a French Bulldog puppy, build me a starter kit for $80."*
+*"I'm adopting a 3-month-old kitten next week. She will live indoors in a small apartment. My budget is $120. Get me everything I need."*
 
-1. **Intake** turns the request into a pet brief: dog, French Bulldog, puppy, $80.
-2. **Planner** writes a shopping plan, and one **sub-agent per item** (bed, toys, leash…) searches the catalog in parallel.
-3. **Budget fit** (plain code) keeps the kit under $80.
-4. **Critic** reviews the whole kit and rejects two items: a **42-inch bed** (far too big for a Frenchie) and **toys for aggressive chewers** (too hard for puppy teeth).
-5. **Round 2** replaces both items, and the **owner approves** the kit with checkboxes.
+1. **Intake** turns the request into a pet brief: cat, kitten, indoor, $120.
+2. **Planner** writes a shopping plan (litter box, kitten food, bowls, bed, toys, scratching post), and one **sub-agent per item** searches the catalog in parallel, while a safety checker looks up kitten-proofing tips.
+3. **Budget fit** (plain code) keeps the kit under $120.
+4. **Critic** (Gemini) reviews the whole kit: it rejects **adult cat food** (a kitten needs kitten food) and notices there is **no cat litter**.
+5. **Round 2** adds kitten food and litter, the critic approves, and the **owner approves** the kit with checkboxes.
 
-The critic sees the whole kit, while each shopper sees only its own item. That is why one round of reflection catches mistakes the sub-agents miss.
+The critic sees the whole kit, while each shopper sees only its own item, so one round of reflection catches mistakes the sub-agents miss. It is still an LLM, though: in another run of the same request it missed the litter.
 
 ## 📝 What I learned
 
