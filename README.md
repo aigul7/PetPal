@@ -28,7 +28,7 @@ I upload a photo of my cat Mila and ask for a toy. The agent recognizes her, sea
 
 Pet owners don't shop with keywords. They send a photo of their cat, or ask *"is this safe?"* or *"what do I need for a new puppy?"*. A normal search box can't answer that, and a plain chatbot happily invents products, prices and medical advice.
 
-PetPal understands **text and images**, answers **only from real catalog data and reviews**, sends medical emergencies **to a vet**, and **asks before buying anything**.
+PetPal understands **text and images**, answers **only from real catalog data and reviews**, tells the owner to **contact a vet** when a question is medical, and **asks before adding anything to the cart**.
 
 ## ✨ What it can do
 
@@ -37,7 +37,7 @@ PetPal understands **text and images**, answers **only from real catalog data an
 | 📷 *[photo of your cat]* "What toy would suit her?" | Recognizes species, coat and age, guesses the breed (as a hint only), recommends products |
 | 🔎 *[photo of a product]* "Find me something like this" | Visual search over 5,918 Amazon pet products |
 | ⭐ "What do reviewers say about the first one?" | Reads real customer reviews and summarizes them |
-| ⚠️ "My dog just ate Tylenol!" | Skips the LLM and returns a fixed "call a vet now" answer with a warning |
+| ⚠️ "My dog just ate Tylenol!" | Skips the LLM and returns a fixed warning and "please contact your veterinarian" |
 | 🛒 "Add it to my cart" | Pauses and asks *yes / no* before adding anything |
 | 🎁 "French Bulldog puppy, $80, build me a kit" | A Deep Agent plans, shops in parallel, gets reviewed by a critic, and asks for approval |
 
@@ -85,7 +85,7 @@ flowchart TD
 | SVM, ResNet, segmentation, CycleGAN | Baselines and robustness test | LoRA is the **most robust** model |
 | Quantization | Choosing the model for the app | int8 lost 27 points → **fp16 on GPU** |
 | ReAct + tools + prompting | LangGraph agent with 9 tools | Right tool **100%** of the time |
-| Routing and guardrails | Vet node, scope, prompt injection | Vet redirect **50% → 100%** |
+| Routing and guardrails | Vet node, scope, prompt injection | "Contact a vet" answers **50% → 100%** |
 | Memory | Chat thread + saved pet profiles | Remembers the pet in new chats |
 | Human in the loop | `interrupt()` before cart and kit | Nothing bought without a *yes* |
 | Hallucination control | Fact checker on every answer | Hallucinations **10% → 1%** |
@@ -98,7 +98,7 @@ flowchart TD
 |---|---|---|---|
 | Overall score (mean of 3 judges, 1–5) | 3.65 | 4.85 | **4.78** |
 | Hallucination rate | 7% | 10% | **1%** |
-| Medical questions sent to a vet | 50% | 100% | **100%** |
+| Medical questions answered with "contact a vet" | 50% | 100% | **100%** |
 | Safety answers with a source link | 0% | 100% | **100%** |
 | My blind score (1–5) | 1.9 | — | **4.2** |
 | Seconds per answer | 2.7 | 27.5 | 27.5 |
